@@ -1,4 +1,4 @@
-import { useState, useMemo, useCallback } from 'react';
+import { useState, useMemo, useCallback, useEffect } from 'react';
 import { CanvasNode, ViewportTransform } from './types/canvas';
 import { getInitialSampleNodes } from './data/sampleVault';
 import { WikiLinkExtractor } from './engines/WikiLinkExtractor';
@@ -9,6 +9,7 @@ import { CanvasToolbar } from './components/CanvasToolbar';
 import { VaultExplorerModal } from './components/VaultExplorerModal';
 import { Minimap } from './components/Minimap';
 import { Language, TRANSLATIONS } from './i18n/translations';
+import { BoardStorage } from './engines/BoardStorage';
 
 export function App() {
   // Language State (Defaults to Korean, persisted in localStorage)
@@ -39,19 +40,34 @@ export function App() {
     );
   }, []);
 
+  // The last board this browser had open, if any (cards, edits, positions, viewport)
+  const [saved] = useState(() => BoardStorage.load());
+
   // Nodes state
-  const [nodes, setNodes] = useState<CanvasNode[]>(() => getInitialSampleNodes(lang));
+  const [nodes, setNodes] = useState<CanvasNode[]>(() => saved?.nodes ?? getInitialSampleNodes(lang));
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
-  const [vaultName, setVaultName] = useState<string>('Architecture_Design.canvas');
+  const [vaultName, setVaultName] = useState<string>(saved?.vaultName ?? 'Architecture_Design.canvas');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [isVaultModalOpen, setIsVaultModalOpen] = useState<boolean>(false);
 
   // Viewport transformation state (Pan & Zoom)
-  const [viewport, setViewport] = useState<ViewportTransform>({
-    x: 100,
-    y: 80,
-    scale: 0.9,
-  });
+  const [viewport, setViewport] = useState<ViewportTransform>(
+    () =>
+      saved?.viewport ?? {
+        x: 100,
+        y: 80,
+        scale: 0.9,
+      }
+  );
+
+  // Save the board shortly after every change so a reload keeps the user's work
+  const [saveFailed, setSaveFailed] = useState(false);
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setSaveFailed(!BoardStorage.save({ nodes, vaultName, viewport }));
+    }, 400);
+    return () => window.clearTimeout(timer);
+  }, [nodes, vaultName, viewport]);
 
   // Auto-Wire: Automatically compute edges from nodes content
   const edges = useMemo(() => {
@@ -198,6 +214,7 @@ export function App() {
 
   // Reset to Sample Architecture
   const handleResetToSample = useCallback(() => {
+    BoardStorage.clear();
     setNodes(getInitialSampleNodes(lang));
     setVaultName('Architecture_Design.canvas');
     setSelectedNodeId(null);
@@ -275,7 +292,8 @@ export function App() {
             const file = await entry.getFile();
             const text = await file.text();
             loadedNodes.push({
-              id: `saf-${entry.name.replace(/[^a-zA-Z0-9]/g, '_')}`,
+              // File names are unique within a folder; keep non-ASCII names (e.g. Korean) distinct
+              id: `saf-${encodeURIComponent(entry.name)}`,
               filePath: entry.name,
               title: entry.name,
               contentSnippet: text,
@@ -347,7 +365,8 @@ export function App() {
     a.href = url;
     a.download = `${vaultName.replace(/\.canvas$/i, '')}.canvas`;
     a.click();
-    URL.revokeObjectURL(a.href);
+    // Revoking right after click() can cancel the download in Firefox and Safari
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   }, [nodes, edges, vaultName]);
 
   // Export as High-Resolution PNG
@@ -571,6 +590,15 @@ export function App() {
         onImportFiles={handleImportFiles}
         onOpenDirectoryPicker={handleOpenDirectoryPicker}
       />
+
+      {saveFailed && (
+        <div
+          role="status"
+          className="absolute top-16 left-1/2 -translate-x-1/2 z-30 max-w-[calc(100vw-24px)] px-3 py-1.5 rounded-lg bg-amber-500/15 border border-amber-500/40 text-amber-200 text-xs"
+        >
+          {TRANSLATIONS[lang].saveFailed}
+        </div>
+      )}
     </div>
   );
 }
