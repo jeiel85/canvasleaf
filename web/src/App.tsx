@@ -1,4 +1,4 @@
-import { useState, useMemo, useCallback, useEffect } from 'react';
+import { useState, useMemo, useCallback, useEffect, useRef } from 'react';
 import { CanvasNode, ViewportTransform } from './types/canvas';
 import { getInitialSampleNodes } from './data/sampleVault';
 import { WikiLinkExtractor } from './engines/WikiLinkExtractor';
@@ -62,12 +62,35 @@ export function App() {
 
   // Save the board shortly after every change so a reload keeps the user's work
   const [saveFailed, setSaveFailed] = useState(false);
+  const latestBoard = useRef({ nodes, vaultName, viewport });
+  latestBoard.current = { nodes, vaultName, viewport };
+  const unsaved = useRef(false);
   useEffect(() => {
+    unsaved.current = true;
     const timer = window.setTimeout(() => {
+      unsaved.current = false;
       setSaveFailed(!BoardStorage.save({ nodes, vaultName, viewport }));
     }, 400);
     return () => window.clearTimeout(timer);
   }, [nodes, vaultName, viewport]);
+  // Reloading or closing the tab inside the 400 ms window (or while panning keeps
+  // restarting it) must not drop the last edits: save right away when the page goes away.
+  useEffect(() => {
+    const flush = () => {
+      if (!unsaved.current) return;
+      unsaved.current = false;
+      BoardStorage.save(latestBoard.current);
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') flush();
+    };
+    window.addEventListener('pagehide', flush);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.removeEventListener('pagehide', flush);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, []);
 
   // Auto-Wire: Automatically compute edges from nodes content
   const edges = useMemo(() => {
