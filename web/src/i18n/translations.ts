@@ -3,6 +3,7 @@ export type Language = 'ko' | 'en';
 export const TRANSLATIONS = {
   ko: {
     brandSub: '로컬 우선 무한 화이트보드',
+    saveFailed: '브라우저 저장공간에 보드를 저장하지 못했어요. 새로고침하거나 창을 닫으면 바뀐 내용이 사라질 수 있으니, 고친 카드 내용은 따로 복사해 두세요.',
     searchPlaceholder: '카드 검색 (Ctrl+K)...',
     newCard: '새 카드',
     autoLayout: '자동 정렬',
@@ -57,6 +58,7 @@ export const TRANSLATIONS = {
   },
   en: {
     brandSub: 'Local-First Whiteboard',
+    saveFailed: 'Could not save the board in browser storage. Changes may be lost if you reload or close this tab, so copy any edited card text somewhere safe.',
     searchPlaceholder: 'Search cards (Ctrl+K)...',
     newCard: 'New Card',
     autoLayout: 'Auto-Layout',
