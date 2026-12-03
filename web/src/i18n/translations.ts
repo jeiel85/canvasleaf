@@ -4,6 +4,11 @@ export const TRANSLATIONS = {
   ko: {
     brandSub: '로컬 우선 무한 화이트보드',
     saveFailed: '브라우저 저장공간에 보드를 저장하지 못했어요. 새로고침하거나 창을 닫으면 바뀐 내용이 사라질 수 있으니, 고친 카드 내용은 따로 복사해 두세요.',
+    confirmResetDemo: '지금 보드의 카드와 고친 내용이 모두 지워지고 기본 데모로 바뀌어요. 되돌릴 수 없어요. 계속할까요?',
+    confirmReplaceBoard: '지금 보드의 카드 {count}개가 이 폴더의 카드로 바뀌어요. 지금 보드에서 고친 내용은 원본 파일에 저장되지 않으므로 사라져요. 계속할까요?',
+    noMarkdownInFolder: '이 폴더에는 .md 파일이 없어요. 보드는 그대로 둘게요.',
+    filesNotRead: '다음 파일을 읽지 못해 건너뛰었어요:\n{files}',
+    openFolderFailed: '폴더를 열지 못했어요. 다시 시도하거나 파일 가져오기를 이용해 주세요.',
     searchPlaceholder: '카드 검색 (Ctrl+K)...',
     newCard: '새 카드',
     autoLayout: '자동 정렬',
@@ -59,6 +64,11 @@ export const TRANSLATIONS = {
   en: {
     brandSub: 'Local-First Whiteboard',
     saveFailed: 'Could not save the board in browser storage. Changes may be lost if you reload or close this tab, so copy any edited card text somewhere safe.',
+    confirmResetDemo: 'This clears every card and edit on the current board and restores the demo. This cannot be undone. Continue?',
+    confirmReplaceBoard: 'The {count} cards on the current board will be replaced with the cards from this folder. Edits made on the current board are not saved to the original files and will be lost. Continue?',
+    noMarkdownInFolder: 'This folder has no .md files. The board was left as it is.',
+    filesNotRead: 'Could not read these files, so they were skipped:\n{files}',
+    openFolderFailed: 'Could not open the folder. Try again, or use Import Files instead.',
     searchPlaceholder: 'Search cards (Ctrl+K)...',
     newCard: 'New Card',
     autoLayout: 'Auto-Layout',

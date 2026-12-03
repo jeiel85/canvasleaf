@@ -10,17 +10,17 @@ import { VaultExplorerModal } from './components/VaultExplorerModal';
 import { Minimap } from './components/Minimap';
 import { Language, TRANSLATIONS } from './i18n/translations';
 import { BoardStorage } from './engines/BoardStorage';
+import { Preferences } from './engines/Preferences';
+import { nextCardNumber } from './engines/CardNaming';
+import { isMarkdownFileName, readTextFiles } from './engines/FileImport';
 
 export function App() {
-  // Language State (Defaults to Korean, persisted in localStorage)
-  const [lang, setLang] = useState<Language>(() => {
-    const saved = localStorage.getItem('canvasleaf_lang');
-    return saved === 'en' ? 'en' : 'ko';
-  });
+  // Language State (Defaults to Korean, persisted in localStorage when the browser allows it)
+  const [lang, setLang] = useState<Language>(() => Preferences.loadLanguage());
 
   const handleLanguageChange = useCallback((newLang: Language) => {
     setLang(newLang);
-    localStorage.setItem('canvasleaf_lang', newLang);
+    Preferences.saveLanguage(newLang);
 
     // Update guide card if present
     setNodes((prev) =>
@@ -115,11 +115,12 @@ export function App() {
 
     const newId = `note-${Date.now()}`;
     const prefix = lang === 'ko' ? '새메모' : 'NewNote';
-    const fileName = `${prefix}_${nodes.length + 1}.md`;
+    const num = nextCardNumber(prefix, nodes);
+    const fileName = `${prefix}_${num}.md`;
     const defaultContent =
       lang === 'ko'
-        ? `# ${prefix} ${nodes.length + 1}\n\n여기에 마크다운을 입력하세요.\n[[SessionDB]] 또는 다른 카드와 자동 연결할 수 있습니다!`
-        : `# ${prefix} ${nodes.length + 1}\n\nType markdown here.\nConnect with other cards using [[SessionDB]]!`;
+        ? `# ${prefix} ${num}\n\n여기에 마크다운을 입력하세요.\n[[SessionDB]] 또는 다른 카드와 자동 연결할 수 있습니다!`
+        : `# ${prefix} ${num}\n\nType markdown here.\nConnect with other cards using [[SessionDB]]!`;
 
     const newNode: CanvasNode = {
       id: newId,
@@ -136,18 +137,19 @@ export function App() {
 
     setNodes((prev) => [...prev, newNode]);
     setSelectedNodeId(newId);
-  }, [viewport, nodes.length, lang]);
+  }, [viewport, nodes, lang]);
 
   // Add card at exact canvas position (e.g. double click)
   const handleAddCardAtPosition = useCallback(
     (canvasX: number, canvasY: number) => {
       const newId = `note-${Date.now()}`;
       const prefix = lang === 'ko' ? '아이디어' : 'Idea';
-      const fileName = `${prefix}_${nodes.length + 1}.md`;
+      const num = nextCardNumber(prefix, nodes);
+      const fileName = `${prefix}_${num}.md`;
       const defaultContent =
         lang === 'ko'
-          ? `# ${prefix} ${nodes.length + 1}\n\n더블 클릭하여 편집하세요.\n[[SessionDB]] 또는 [[UserAuth]]`
-          : `# ${prefix} ${nodes.length + 1}\n\nDouble click to edit.\n[[SessionDB]] or [[UserAuth]]`;
+          ? `# ${prefix} ${num}\n\n더블 클릭하여 편집하세요.\n[[SessionDB]] 또는 [[UserAuth]]`
+          : `# ${prefix} ${num}\n\nDouble click to edit.\n[[SessionDB]] or [[UserAuth]]`;
 
       const newNode: CanvasNode = {
         id: newId,
@@ -164,7 +166,7 @@ export function App() {
       setNodes((prev) => [...prev, newNode]);
       setSelectedNodeId(newId);
     },
-    [nodes.length, lang]
+    [nodes, lang]
   );
 
   // Auto-Layout
@@ -237,6 +239,9 @@ export function App() {
 
   // Reset to Sample Architecture
   const handleResetToSample = useCallback(() => {
+    // The board in browser storage is the only copy of new cards and edits, and the
+    // reset button is a small icon next to others: never wipe it on a single click.
+    if (latestBoard.current.nodes.length > 0 && !window.confirm(TRANSLATIONS[lang].confirmResetDemo)) return;
     BoardStorage.clear();
     setNodes(getInitialSampleNodes(lang));
     setVaultName('Architecture_Design.canvas');
@@ -255,36 +260,38 @@ export function App() {
       let currentX = startPos ? startPos.x : 100;
       let currentY = startPos ? startPos.y : 100;
 
-      for (let i = 0; i < files.length; i++) {
-        const file = files[i];
-        if (file.name.endsWith('.md') || file.name.endsWith('.markdown') || file.name.endsWith('.txt')) {
-          const text = await file.text();
-          const id = `file-${Date.now()}-${i}`;
+      // One unreadable file must not throw away the files already read
+      const batch = Date.now();
+      const { read, failed } = await readTextFiles(
+        Array.from(files).filter((f) => isMarkdownFileName(f.name, ['.md', '.markdown', '.txt']))
+      );
+      read.forEach(({ file, text }, i) => {
+        newNodes.push({
+          id: `file-${batch}-${i}`,
+          filePath: file.name,
+          title: file.name,
+          contentSnippet: text,
+          posX: currentX,
+          posY: currentY,
+          width: 320,
+          height: 240,
+          colorHex: '#3B82F6',
+          tags: lang === 'ko' ? ['가져옴'] : ['imported'],
+        });
 
-          newNodes.push({
-            id,
-            filePath: file.name,
-            title: file.name,
-            contentSnippet: text,
-            posX: currentX,
-            posY: currentY,
-            width: 320,
-            height: 240,
-            colorHex: '#3B82F6',
-            tags: lang === 'ko' ? ['가져옴'] : ['imported'],
-          });
-
-          currentX += 360;
-          if (currentX > 1200) {
-            currentX = 100;
-            currentY += 280;
-          }
+        currentX += 360;
+        if (currentX > 1200) {
+          currentX = 100;
+          currentY += 280;
         }
-      }
+      });
 
       if (newNodes.length > 0) {
         setNodes((prev) => [...prev, ...newNodes]);
         setVaultName('Imported_Vault');
+      }
+      if (failed.length > 0) {
+        alert(TRANSLATIONS[lang].filesNotRead.replace('{files}', failed.join('\n')));
       }
     },
     [lang]
@@ -293,7 +300,7 @@ export function App() {
   // Handle Drag and Drop files onto canvas
   const handleDropFiles = useCallback(
     (files: FileList, canvasX: number, canvasY: number) => {
-      handleImportFiles(files, { x: canvasX, y: canvasY });
+      void handleImportFiles(files, { x: canvasX, y: canvasY });
     },
     [handleImportFiles]
   );
@@ -304,47 +311,67 @@ export function App() {
       if ('showDirectoryPicker' in window) {
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const dirHandle = await (window as any).showDirectoryPicker();
-        setVaultName(dirHandle.name);
+        const t = TRANSLATIONS[lang];
+
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const markdownEntries: any[] = [];
+        for await (const entry of dirHandle.values()) {
+          if (entry.kind === 'file' && isMarkdownFileName(entry.name, ['.md'])) markdownEntries.push(entry);
+        }
+        // One unreadable file (moved, locked, permission revoked) must not abort the whole folder
+        const { read, failed } = await readTextFiles(
+          markdownEntries.map((entry) => ({
+            name: entry.name as string,
+            text: async () => (await entry.getFile()).text() as Promise<string>,
+          }))
+        );
+        const failedNotice = failed.length > 0 ? t.filesNotRead.replace('{files}', failed.join('\n')) : '';
+
+        if (read.length === 0) {
+          // Keep the current board and its name instead of relabelling it as this folder
+          alert(failed.length > 0 ? failedNotice : t.noMarkdownInFolder);
+          return;
+        }
+
+        // Opening a folder replaces the board, and the board in browser storage is the only
+        // copy of edits and new cards (nothing is written back to disk): ask first.
+        const current = latestBoard.current.nodes.length;
+        if (current > 0 && !window.confirm(t.confirmReplaceBoard.replace('{count}', String(current)))) return;
 
         const loadedNodes: CanvasNode[] = [];
         let startX = 120;
         let startY = 120;
+        for (const { file, text } of read) {
+          loadedNodes.push({
+            // File names are unique within a folder; keep non-ASCII names (e.g. Korean) distinct
+            id: `saf-${encodeURIComponent(file.name)}`,
+            filePath: file.name,
+            title: file.name,
+            contentSnippet: text,
+            posX: startX,
+            posY: startY,
+            width: 320,
+            height: 240,
+            colorHex: '#10B981',
+            tags: lang === 'ko' ? ['로컬폴더'] : ['local-folder'],
+          });
 
-        for await (const entry of dirHandle.values()) {
-          if (entry.kind === 'file' && entry.name.endsWith('.md')) {
-            const file = await entry.getFile();
-            const text = await file.text();
-            loadedNodes.push({
-              // File names are unique within a folder; keep non-ASCII names (e.g. Korean) distinct
-              id: `saf-${encodeURIComponent(entry.name)}`,
-              filePath: entry.name,
-              title: entry.name,
-              contentSnippet: text,
-              posX: startX,
-              posY: startY,
-              width: 320,
-              height: 240,
-              colorHex: '#10B981',
-              tags: lang === 'ko' ? ['로컬폴더'] : ['local-folder'],
-            });
-
-            startX += 360;
-            if (startX > 1300) {
-              startX = 120;
-              startY += 280;
-            }
+          startX += 360;
+          if (startX > 1300) {
+            startX = 120;
+            startY += 280;
           }
         }
 
-        if (loadedNodes.length > 0) {
-          setNodes(loadedNodes);
-          const fitTransform = CoordinateManager.calculateFitToViewTransform(
-            loadedNodes,
-            window.innerWidth,
-            window.innerHeight
-          );
-          setViewport(fitTransform);
-        }
+        setVaultName(dirHandle.name);
+        setNodes(loadedNodes);
+        const fitTransform = CoordinateManager.calculateFitToViewTransform(
+          loadedNodes,
+          window.innerWidth,
+          window.innerHeight
+        );
+        setViewport(fitTransform);
+        if (failedNotice) alert(failedNotice);
       } else {
         alert(
           lang === 'ko'
@@ -355,6 +382,7 @@ export function App() {
     } catch (err: unknown) {
       if ((err as Error).name !== 'AbortError') {
         console.error('Directory picker error:', err);
+        alert(TRANSLATIONS[lang].openFolderFailed);
       }
     }
   }, [lang]);
